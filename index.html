@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Apex Cursors Deep Dive</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="logo">☁️Apex Masterclass </div>
+        <ul class="nav-links">
+            <li><a href="#intro">Introduction</a></li>
+            <li><a href="#limits">The Limits</a></li>
+            <li><a href="#simulation">Memory Simulation</a></li>
+            <li><a href="#code">Implementation</a></li>
+        </ul>
+    </nav>
+
+    <header class="hero" id="intro">
+        <div class="hero-content">
+            <h1>Demystifying <span class="highlight">Apex Cursors</span></h1>
+            <h2>Designed By Priyanshu Verma</h2>
+            <p>A deep dive into bypassing Heap Size limits, optimizing CPU time, and processing massive datasets asynchronously in Salesforce.</p>
+            <a href="#limits" class="btn">Start Learning</a>
+        </div>
+    </header>
+
+    <section class="content-section" id="limits">
+        <h2>The Problem: Governor Limits</h2>
+        <div class="cards">
+            <div class="card">
+                <h3>Heap Size Limit</h3>
+                <p><strong>6MB (Sync) / 12MB (Async)</strong></p>
+                <p>When you query 50,000 records using standard SOQL, all of them are loaded into memory at once. If those records have many fields, you will crash the transaction with a <code>LimitException</code>.</p>
+            </div>
+            <div class="card">
+                <h3>CPU Time Limit</h3>
+                <p><strong>10s (Sync) / 60s (Async)</strong></p>
+                <p>Iterating over massive lists in a single transaction burns through your CPU time, especially if complex logic or DML operations are involved.</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="content-section simulation-section" id="simulation">
+        <h2>Interactive Memory Management</h2>
+        <p>Watch how memory behaves when processing 50,000 records. Traditional SOQL pulls everything at once. A Cursor pulls records in lightweight chunks.</p>
+        
+        <div class="sim-container">
+            <div class="sim-box">
+                <h3>Traditional SOQL (List&lt;sObject&gt;)</h3>
+                <div class="meter-container">
+                    <div class="meter heap-meter" id="soql-heap">
+                        <span class="meter-text">Heap: 0MB</span>
+                    </div>
+                </div>
+                <div class="status" id="soql-status">Waiting to execute...</div>
+            </div>
+
+            <div class="sim-box">
+                <h3>Apex Cursor (Database.Cursor)</h3>
+                <div class="meter-container">
+                    <div class="meter cursor-meter" id="cursor-heap">
+                        <span class="meter-text">Heap: 0MB</span>
+                    </div>
+                </div>
+                <div class="status" id="cursor-status">Waiting to execute...</div>
+            </div>
+        </div>
+        <button class="btn sim-btn" id="run-sim">Run Simulation</button>
+    </section>
+
+    <section class="content-section" id="code">
+        <h2>How to Implement Cursors</h2>
+        <p>Cursors are designed to be used with Queueable Apex. You generate the cursor, pass the ID to a Queueable, and process chunks recursively.</p>
+        
+        <div class="code-block">
+            <div class="code-header">1. Create the Cursor</div>
+            <pre><code>// Get a cursor for up to 50 million records
+Database.Cursor myCursor = Database.getCursor('SELECT Id, Name FROM Account');
+String cursorId = myCursor.getId();
+
+// Pass the cursorId to your Queueable job
+System.enqueueJob(new AccountProcessorQueueable(cursorId, 0));</code></pre>
+        </div>
+
+        <div class="code-block">
+            <div class="code-header">2. Fetch and Process in Chunks</div>
+            <pre><code>public class AccountProcessorQueueable implements Queueable {
+    private String cursorId;
+    private Integer offset;
+
+    public AccountProcessorQueueable(String cursorId, Integer offset) {
+        this.cursorId = cursorId;
+        this.offset = offset;
+    }
+
+    public void execute(QueueableContext context) {
+        Database.Cursor c = Database.getCursor(this.cursorId);
+        
+        // Fetch a safe chunk (e.g., 200 records) to keep Heap low
+        List&lt;Account&gt; scope = c.fetch(this.offset, 200);
+        
+        // Process records...
+        
+        // Chain the next job if there are more records
+        if (scope.size() == 200) {
+            System.enqueueJob(new AccountProcessorQueueable(this.cursorId, this.offset + 200));
+        }
+    }
+}</code></pre>
+        </div>
+    </section>
+
+    <footer>
+        <p>Prepared for Salesforce Apex Masterclass</p>
+    </footer>
+
+    <script src="app.js"></script>
+</body>
+</html>
